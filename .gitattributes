@@ -1,0 +1,2 @@
+# Keep Linux line endings, or install.sh fails when copied from Windows
+* text=auto eol=lf

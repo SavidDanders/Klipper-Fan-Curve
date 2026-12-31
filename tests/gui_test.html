@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<!-- Tests for gui/config.js. Start tests/mock_printer.py, then open
+     http://127.0.0.1:7126/tests/gui_test.html -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Fan curve editor tests</title>
+<pre id="out">Running…</pre>
+<script type="module">
+import * as cfg from '/fan_curve/config.js'
+import * as theme from '/fan_curve/theme.js'
+
+const MARKER = cfg.MARKER.join('\n') + '\n\n'
+const results = []
+const test = (name, check) => {
+    try { check(); results.push(`ok    ${name}`) }
+    catch (e) { results.push(`FAIL  ${name}\n      ${e.message}`) }
+}
+const same = (actual, expected) => {
+    const [a, b] = [actual, expected].map((v) => JSON.stringify(v))
+    if (a !== b) throw new Error(`got ${a}\n      expected ${b}`)
+}
+const fan = (options = {}) => ({ options: { pin: 'PA1', ...options } })
+const group = (changes = {}) => ({ name: 'bay', fans: [fan()], sensors: ['pi'],
+    curve: [[40, 0.3], [60, 1]], minSpeed: 0.2, hysteresis: 2, ...changes })
+const problems = (changes, sections = {}) => {
+    const g = group(changes)
+    return cfg.groupProblems(g, [g], sections)
+}
+const fansWith = (...options) => ({ fans: options.map(fan) })
+
+test('curves are read in every style the module accepts', () => {
+    same(cfg.parseCurve('\n60: 1.0\n40: 30%'), [[40, 0.3], [60, 1]])
+    same(cfg.parseCurve('40:0.3, 60:100%'), [[40, 0.3], [60, 1]])
+})
+test('written groups read back the same', () => {
+    const g = group({ ...fansWith({ cycle_time: '0.00004', hardware_pwm: 'True',
+        tachometer_pin: '^PB0' }, { pin: '!nhk:gpio6', kick_start_time: '0.5' }),
+    sensors: ['pi', 'tmc2240 stepper_x'], minSpeed: 0.3 })
+    const [back] = cfg.readGroups(cfg.parseConfig(cfg.updateFile('', [g])))
+    for (const key of ['name', 'sensors', 'curve', 'minSpeed', 'hysteresis'])
+        same(back[key], g[key])
+    same(back.fans.map((f) => f.options), g.fans.map((f) => f.options))
+})
+test('one fan is written as a single section', () => same(
+    cfg.updateFile('', [group(fansWith({ tachometer_pin: '^PB0', hardware_pwm: 'True',
+        cycle_time: '0.00004' }))]),
+    MARKER + '[fan_curve bay]\npin: PA1\ncycle_time: 0.00004\nhardware_pwm: True\n'
+        + 'tachometer_pin: ^PB0\nsensors: pi\ncurve:\n  40: 30%\n  60: 100%\n'))
+test('one point is a valid curve', () => same(problems({ curve: [[0, 0.5]] }), []))
+test('curve mistakes are caught', () => {
+    for (const curve of [[], [[40, 0.5], [60, 0.3]], [[40, 0.1]], [[40, 1.2]],
+        [[40, 0.3], [40, 0.5]], [[NaN, 0.3]], [[-40, 0.3]],
+        [[40, 0.3], [10000, 1]]])
+        same(problems({ curve }).length, 1)
+})
+test('the limits can be changed in [fan_curve]', () => {
+    same(cfg.readLimits({}), [0, 150])
+    same(cfg.readLimits({ fan_curve: { max_temp: '300' } }), [0, 300])
+    same(cfg.readLimits({ fan_curve: { min_temp: '-40' } }), [-40, 150])
+    same(cfg.readLimits({ fan_curve: { min_temp: '9', max_temp: '1' } }), [0, 150])
+    same(cfg.curveProblems([[-40, 0.3], [300, 1]], 0.2, [-40, 300]), [])
+})
+
+// Editing a file in place
+const FILE = `# My notes
+[fan_curve]
+max_temp: 300  # hot
+
+# The bay
+[fan_curve bay]  # main
+pin: PA1       # FAN1
+sensors: temperature_sensor pi
+min_speed: 0.20
+curve:
+  40: 0.3   # quiet
+
+  60: 1.0
+#kick_start_time: 0.5
+
+# Macros
+[gcode_macro X]
+gcode:
+    M117 hi
+`
+const change = (changes, text = FILE) => {
+    const groups = cfg.readGroups(cfg.parseConfig(text))
+    if (typeof changes === 'function') changes(groups[0])
+    else Object.assign(groups[0], changes)
+    return cfg.updateFile(text, groups)
+}
+const addPA2 = (g) => g.fans.push(fan({ pin: 'PA2' }))
+const TWO = FILE.replace('#kick_start_time: 0.5\n',
+    '#kick_start_time: 0.5\n\n[fan_curve bay fan_2]\npin: PA2\n')
+test('saving without changes leaves the file exactly as it was', () => {
+    same(change({}), FILE)
+    same(change({}, FILE.replace(/\n/g, '\r\n')), FILE.replace(/\n/g, '\r\n'))
+})
+test('changing one setting changes only that line', () =>
+    same(change((g) => { g.fans[0].options.pin = 'PA2' }), FILE.replace('PA1       # FAN1', 'PA2       # FAN1')))
+test('changing the curve leaves the rest alone', () =>
+    same(change({ curve: [[45, 0.4]] }), FILE.replace(
+        '  40: 0.3   # quiet\n\n  60: 1.0\n', '  45: 40%\n')))
+test('settings are added only when they are needed', () => {
+    same(change({ hysteresis: 3 }).includes('hysteresis: 3'), true)
+    same(change({}).includes('hysteresis'), false)
+})
+test('renaming keeps the section where it is', () =>
+    same(change({ name: 'box' }), FILE.replace('[fan_curve bay]', '[fan_curve box]')))
+test('a second fan is added after the group, and can be removed', () => {
+    same(change(addPA2), TWO)
+    same(change({}, TWO), TWO)
+    same(change((g) => g.fans.pop(), TWO), FILE)
+})
+test('removing the first fan moves the second into its place', () =>
+    same(change((g) => g.fans.shift(), TWO), FILE.replace('PA1       # FAN1',
+        'PA2       # FAN1')))
+test('renaming a group renames all its sections', () =>
+    same(change({ name: 'box' }, TWO), TWO.replaceAll('[fan_curve bay', '[fan_curve box')))
+test('fan names written by hand are kept', () => {
+    const text = TWO.replace('fan_2', 'exhaust')
+    same(change({}, text), text)
+    same(change((g) => g.fans.push(fan({ pin: 'PA3' })), text)
+        .includes('[fan_curve bay fan_3]\npin: PA3'), true)
+})
+test('a multi_pin written by hand is left alone', () => {
+    const text = '[multi_pin mine]\npins: PA1, PA2\n\n[fan_curve bay]\n'
+        + 'pin: multi_pin:mine\nsensors: pi\ncurve: 40: 30%\n'
+    same(change({}, text), text)
+})
+test('deleting a group removes only its sections', () => {
+    const expected = FILE.replace(/\[fan_curve bay\][^]*60: 1.0\n/, '')
+    same(cfg.updateFile(TWO, []), expected)
+    same(cfg.updateFile(FILE, []), expected)
+})
+test('the marker is added once, and goes when nothing is below it', () => {
+    const one = cfg.updateFile(FILE, [...cfg.readGroups(cfg.parseConfig(FILE)),
+        group({ name: 'new' })])
+    const fans = cfg.readGroups(cfg.parseConfig(one))
+    const two = cfg.updateFile(one, [...fans, group({ name: 'newer' })])
+    same(two.split(cfg.MARKER[0]).length, 2)
+    same(two.indexOf('[fan_curve newer]') > two.indexOf('[fan_curve new]'), true)
+    same(cfg.updateFile(two, fans), one)
+    same(cfg.updateFile(one, fans.slice(0, 1)), FILE)
+})
+test('the marker is not one Klipper uses', () =>
+    same(cfg.MARKER.some((line) => line.includes('#*#')), false))
+test('new groups and sensors go at the end', () => {
+    const fans = [...cfg.readGroups(cfg.parseConfig(FILE)), group({ name: 'new' })]
+    same(cfg.updateFile(FILE, fans, { 'temperature_sensor pi': { sensor_type: 'x' } }),
+        FILE + '\n' + MARKER + '[temperature_sensor pi]\nsensor_type: x\n\n[fan_curve new]\n'
+        + 'pin: PA1\nsensors: pi\ncurve:\n  40: 30%\n  60: 100%\n')
+})
+test('a pin in use by a heater is refused', () =>
+    same(problems({}, { heater_bed: { heater_pin: 'PA1' } }),
+        ['PA1 is already used by [heater_bed] in printer.cfg.']))
+test('a pin in use by another fan is refused, with what to do', () => {
+    const [text] = problems({}, { 'controller_fan x': { pin: '!PA1' } })
+    same(text.includes('[controller_fan x]') && text.includes('delete that section'), true)
+    same(problems({}, { fan: { pin: 'PA1' } })[0].includes('delete'), false)
+    same(problems({}, { 'heater_fan h': { pin: 'PA1' } })[0].includes('hotend'), true)
+})
+test('fans on two boards can share a group', () =>
+    same(problems(fansWith({}, { pin: 'nhk:gpio5' })), []))
+test('the same pin name on two boards is not a clash', () =>
+    same(problems(fansWith({}, { pin: 'nhk:PA1' })), []))
+test('the same pin twice is refused', () =>
+    same(problems(fansWith({}, { pin: '!mcu:PA1' })), ['!mcu:PA1 is used twice.']))
+test('pin aliases are followed', () =>
+    same(cfg.pinId('!EXP1_1', { board_pins:
+        { aliases: '\nEXP1_1=PB5, EXP1_2=<GND>' } }), 'mcu:PB5'))
+test('multi_pin pins belong to the fan that uses them', () =>
+    same(cfg.usedPins({ 'multi_pin a': { pins: 'PA1, PA2' },
+        'heater_fan b': { pin: 'multi_pin:a' } })['mcu:PA2'], 'heater_fan b'))
+test('a tachometer_pin gets a pull-up, and can be removed', () => {
+    const f = fan()
+    cfg.setOption(f, 'tachometer_pin', 'PB0')
+    same(f.options.tachometer_pin, '^PB0')
+    cfg.setOption(f, 'tachometer_pin', '~PB0')
+    same(f.options.tachometer_pin, '~PB0')
+    cfg.setOption(f, 'tachometer_pin', '')
+    same('tachometer_pin' in f.options, false)
+})
+test('a tachometer_pin in use or inverted is refused', () => {
+    const rpm = (pin, sections) =>
+        problems(fansWith({ tachometer_pin: pin }), sections)
+    same(rpm('^PB0', {}), [])
+    same(rpm('^PA1', {}), ['^PA1 is used twice.'])
+    same(rpm('^PB0', { heater_bed: { heater_pin: 'PB0' } }),
+        ['^PB0 is already used by [heater_bed] in printer.cfg.'])
+    same(rpm('!PB0', {}).length, 1)
+})
+test('two pins of the same other fan give one message', () => same(problems(
+    fansWith({ tachometer_pin: '^PB0' }),
+    { 'fan_generic x': { pin: 'PA1', tachometer_pin: '^PB0' } }).length, 1))
+test('cycle_time mistakes are caught', () => {
+    const cycle = (cycle_time, hardware_pwm) =>
+        problems(fansWith({ cycle_time, hardware_pwm })).length
+    same([cycle('0.00004', 'True'), cycle('0.02'), cycle('0.00004'), cycle('fast'),
+        cycle('0')], [0, 0, 1, 1, 1])
+})
+test('a missing pin names the fan', () => {
+    same(problems(fansWith({ pin: '' })), ['Enter a pin.'])
+    same(problems(fansWith({}, { pin: '' })), ['Enter a pin for Fan 2.'])
+})
+test('fans can be named', () => {
+    const text = change((g) => cfg.setOption(g.fans[1], 'name', 'exhaust'), TWO)
+    same(text, TWO.replace('pin: PA2\n', 'pin: PA2\nname: exhaust\n'))
+    const [g] = cfg.readGroups(cfg.parseConfig(text))
+    same([0, 1].map((i) => cfg.fanName(g, i)), ['Fan 1', 'exhaust'])
+    same([0, 1].map((i) => cfg.shownName(g, i)), ['bay', 'exhaust'])
+    // The name goes along when the fan before it is removed
+    same(cfg.readGroups(cfg.parseConfig(change((g) => g.fans.shift(), text)))[0]
+        .fans.map((f) => f.options.name), ['exhaust'])
+})
+test('fan names have to be valid and different', () => {
+    const names = (...list) => problems(fansWith(...list.map((name, i) =>
+        ({ name, pin: `PA${i}` })))).length
+    same([names('a', 'b'), names('a', 'A'), names('a!')], [0, 1, 1])
+    const other = group({ name: 'rear', ...fansWith({ name: 'bay', pin: 'PA9' }) })
+    same(cfg.groupProblems(group(), [group(), other], {}).length > 0, true)
+})
+test('colors come from Mainsail', () => same(
+    theme.pickColors(false, { primary: '#F30909', logo: '#FF0005FF', mode: 'light' }),
+    { primary: '#f30909', accent: '#ff0005', mode: 'light' }))
+test('colors come from Fluidd', () => same(
+    theme.pickColors(true, { theme: { color: '#4CAF50', isDark: true } }),
+    { primary: '#4caf50', accent: '#4caf50', mode: 'dark' }))
+test('nothing picked gives the default colors', () => same(
+    theme.pickColors(false, null, { defaultMode: 'dark' }),
+    { primary: '#2196f3', accent: '#d41216', mode: 'dark' }))
+test('lines stay visible whatever color is picked', () => {
+    for (const [mode, card] of [['dark', '#1e1e1e'], ['light', '#ffffff']])
+        for (const color of ['#000000', '#ffffff', '#234d7a', '#f6cf3d', '#f30909'])
+            same(theme.contrast(theme.visible(color, mode), card) >= 3, true)
+    same(theme.visible('#f30909', 'dark'), '#f30909')
+})
+test('includes are followed, with folders and wildcards', () => {
+    const all = ['a.cfg', 'm/x.cfg', 'm/y.cfg', 'm/z.txt']
+    same(cfg.includedFiles('printer.cfg',
+        '[include ./a.cfg]\n#[include no.cfg]\n[include m/*.cfg]', all),
+    ['a.cfg', 'm/x.cfg', 'm/y.cfg'])
+    same(cfg.includedFiles('m/x.cfg', '[include y.cfg]', all), ['m/y.cfg'])
+})
+test('macros that mention a replaced fan are found', () =>
+    same(cfg.mentions('fan_generic bay', {
+        'gcode_macro A': { gcode: 'SET_FAN_SPEED FAN=bay SPEED=1' },
+        'gcode_macro B': { gcode: 'SET_FAN_SPEED FAN=bay2 SPEED=1' } }),
+    ['gcode_macro A']))
+
+const failed = results.filter((r) => r.startsWith('FAIL')).length
+document.getElementById('out').textContent = results.join('\n')
+    + `\n\n${results.length} tests, ${failed} failed`
+</script>
+</html>

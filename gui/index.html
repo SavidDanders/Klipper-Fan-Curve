@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fan curves</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="config.js">
+<link rel="modulepreload" href="chart.js">
+<link rel="modulepreload" href="fanicon.js">
+<link rel="modulepreload" href="icons.js">
+<link rel="modulepreload" href="theme.js">
+<script>
+  // Mainsail shows this page in a frame, below its own top bar
+  if (window !== top) document.documentElement.classList.add('embedded')
+  // Start with the colors from last time. theme.js keeps them up to date.
+  try {
+    const { mode, style } = JSON.parse(localStorage.getItem('fan_curve_colors'))
+    document.documentElement.dataset.mode = mode
+    document.documentElement.style.cssText = style
+  } catch { /* The first time, or not allowed */ }
+</script>
+</head>
+<body>
+<header>
+  <div class="title" id="title">
+    <h1>Fan curves</h1>
+  </div>
+  <p id="printer-state" class="muted small"></p>
+  <div id="bar"></div>
+</header>
+<div id="page">
+  <main id="main"></main>
+  <div id="popup" role="alert" hidden>
+    <div>
+      <div id="message"></div>
+      <ul id="problems"></ul>
+    </div>
+    <button id="close" class="icon" aria-label="Close message"></button>
+  </div>
+</div>
+<dialog id="review">
+  <div class="toolbar"><h2>Save these changes?</h2></div>
+  <ul id="review-list"></ul>
+  <form method="dialog">
+    <button value="cancel">Cancel</button>
+    <button value="save" class="primary">Save</button>
+  </form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
