@@ -187,7 +187,9 @@ In your config folder:
 
 - `fan_curve.cfg`: added once, and never overwritten. If you already have a file with this name,
   it is kept, and the editor adds its groups at the end of it.
-- `moonraker.conf`: gets a `[update_manager fan_curve]` section for updates, and the line
+- `moonraker.conf`: gets a `[update_manager fan_curve]` section for updates. Its line
+  `channel: stable` means you only see numbered releases. Change it to `dev` to get every change on
+  GitHub. It also gets the line
   `persistent_files: fan_curve` under `[update_manager mainsail]` and `[update_manager fluidd]`,
   so that updating those doesn't remove the editor. The installer then restarts Moonraker.
 - `.theme/navi.json`: gets the link in Mainsail's sidebar. Links already there are kept.

@@ -154,7 +154,9 @@ found = section(OURS)
 if action == 'add' and not found and origin:
     if not lines[-1]:
         lines.pop()
-    lines += ['', '[%s]' % (OURS,), 'type: git_repo', 'path: ' + folder,
+    # "stable" offers only numbered releases, not every change on GitHub
+    lines += ['', '[%s]' % (OURS,), 'type: git_repo', 'channel: stable',
+              'path: ' + folder,
               'origin: ' + origin, 'primary_branch: main',
               'managed_services: klipper', '']
 elif action == 'remove' and found:
