@@ -212,6 +212,12 @@ class FanCurve:
                 raise self.printer.config_error(
                     "[fan_curve %s]: '%s' does not report a temperature"
                     % (self.name, name))
+            # When reading fails, a [temperature_sensor] keeps its last value,
+            # but the Pi or I2C sensor behind it drops to 0
+            sensor = getattr(obj, 'sensor', None)
+            if (hasattr(sensor, 'get_status')
+                and 'temperature' in sensor.get_status(eventtime)):
+                obj = sensor
             self.sensors.append((name, obj))
         self.fans += [obj for name, obj in
                       self.printer.lookup_objects("fan_curve")

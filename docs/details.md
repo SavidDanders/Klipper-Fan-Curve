@@ -137,7 +137,8 @@ you need to go below 20%.
   `tachometer_pin` it follows the speed Klipper sets, so it can't show a stuck fan.
   Fans in a group can be on different boards: put the board's name first, such as
   `toolhead:gpio5` for a pin on `[mcu toolhead]`. If another section already uses a pin, the
-  editor tells you which one and in which file. See [3-pin and 4-pin fans](#3-pin-and-4-pin-fans)
+  editor tells you which one and in which file. Pins listed in `[duplicate_pin_override]` can be
+  shared. See [3-pin and 4-pin fans](#3-pin-and-4-pin-fans)
   for the other settings.
 
 Saving a changed curve takes effect at once, even during a print. For other changes the editor
@@ -168,8 +169,9 @@ The editor does not support Moonraker logins. It works from devices listed in
 - **Fan at full speed:** this happens when a sensor has no reading (`klippy.log` says which),
   and when Klipper shuts down on an error. TMC drivers have no reading while their motor is
   off. They are skipped then, as long as another sensor is listed.
-- **Frozen sensors:** Klipper does not reveal when a `temperature_host` sensor stops updating,
-  so the fan would hold its last speed.
+- **Failed sensors:** if the Pi sensor or an I²C sensor such as a BME280 can't be read, the fan goes
+  to full speed until you restart Klipper. A reading that hangs without an error can't be noticed.
+  The fan would then hold its last speed.
 - **Two-wire fans** work if their pin supports PWM. A fan wired to constant power
   can't be controlled.
 - **Board temperature:** `temperature_mcu` is not available on every board. AVR boards, such as

@@ -234,6 +234,26 @@ class FanCurveTest(unittest.TestCase):
             with self.assertLogs(level='WARNING'):
                 self.assertEqual(self.speed_at(bad), 1.)
             self.assertEqual(self.speed_at(30.), .3)
+    def test_failed_sensor_behind_a_section_is_noticed(self):
+        # [temperature_sensor] keeps its last value when reading fails
+        section = Sensor(45.)
+        section.sensor = Sensor(45.)
+        self.make("[fan_curve bay]\npin: PA8\nsensors: pi\n",
+                  extra={'temperature_sensor pi': section})
+        self.printer.tick()
+        self.assertAlmostEqual(self.fc.fans[0].fan.speed, .38)
+        section.sensor.temp = 0.
+        with self.assertLogs(level='WARNING'):
+            self.printer.tick()
+        self.assertEqual(self.fc.fans[0].fan.speed, 1.)
+    def test_thermistor_is_read_from_its_section(self):
+        # Thermistors have no status of their own
+        section = Sensor(45.)
+        section.sensor = object()
+        self.make("[fan_curve bay]\npin: PA8\nsensors: bay_temp\n",
+                  extra={'temperature_sensor bay_temp': section})
+        self.printer.tick()
+        self.assertAlmostEqual(self.fc.fans[0].fan.speed, .38)
     def test_idle_tmc_driver_is_ignored(self):
         self.make(BASE.replace('host_temp', 'tmc2240 stepper_x'),
                   extra={'tmc2240 stepper_x': Sensor(None)})

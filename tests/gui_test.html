@@ -168,6 +168,10 @@ test('the same pin twice is refused', () =>
 test('pin aliases are followed', () =>
     same(cfg.pinId('!EXP1_1', { board_pins:
         { aliases: '\nEXP1_1=PB5, EXP1_2=<GND>' } }), 'mcu:PB5'))
+test('pins in duplicate_pin_override can be shared', () =>
+    same(cfg.usedPins({ duplicate_pin_override: { pins: 'PA1, PA2' },
+        heater_bed: { heater_pin: '!PA1' }, extruder: { heater_pin: 'PA3' } }),
+    { 'mcu:PA3': 'extruder' }))
 test('multi_pin pins belong to the fan that uses them', () =>
     same(cfg.usedPins({ 'multi_pin a': { pins: 'PA1, PA2' },
         'heater_fan b': { pin: 'multi_pin:a' } })['mcu:PA2'], 'heater_fan b'))

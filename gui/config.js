@@ -371,7 +371,8 @@ export function pinId(pin, sections) {
 export const isPin = (pin) =>
     /^[!^~\s]*([A-Za-z0-9_]+:\s*)?[A-Za-z0-9_./]+$/.test(pin)
 
-// Returns { pin id: section name } for every pin Klipper has in use
+// Returns { pin id: section name } for every pin Klipper has in use, except
+// those the user allows to be shared
 export function usedPins(sections) {
     const used = {}
     for (const [section, options] of Object.entries(sections)) {
@@ -385,6 +386,8 @@ export function usedPins(sections) {
             }
         }
     }
+    for (const pin of splitList(sections.duplicate_pin_override?.pins ?? ''))
+        delete used[pinId(pin, sections)]
     return used
 }
 
